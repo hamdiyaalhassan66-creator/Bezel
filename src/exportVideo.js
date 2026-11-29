@@ -34,11 +34,12 @@ export function estimateVideoBytes(format, w, h, fps, frames) {
 
 const AUDIO_SR = 48000;
 
-// Mixes every unmuted clip into one stereo buffer, placed and trimmed like on the timeline.
+// Mixes every unmuted clip (and the audio of uploaded videos) into one stereo buffer, placed and trimmed like on the timeline.
 // seconds = output length. speed = export speed (the audio is sped up with the video).
-async function mixAudio(clips, seconds, speed) {
+// videoClips = [{ src, dur, windows: [[start, end], ...] }]: each video loops by its own length inside its windows.
+async function mixAudio(clips, seconds, speed, videoClips = []) {
   const live = (clips ?? []).filter((c) => !c.muted && (c.volume ?? 1) > 0);
-  if (!live.length || typeof OfflineAudioContext === "undefined") return null;
+  if ((!live.length && !videoClips.length) || typeof OfflineAudioContext === "undefined") return null;
   const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil(seconds * AUDIO_SR)), AUDIO_SR);
   let any = false;
   for (const c of live) {
@@ -54,6 +55,25 @@ async function mixAudio(clips, seconds, speed) {
       any = true;
     } catch (err) {
       console.warn("Audio clip skipped:", c.name, err);
+    }
+  }
+  for (const v of videoClips) {
+    try {
+      // a video with no audio track fails to decode and is skipped
+      const buf = await ctx.decodeAudioData(await (await fetch(v.src)).arrayBuffer());
+      const d = buf.duration;
+      for (const [a, b] of v.windows) {
+        if (b <= a) continue;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop = true; // same wrap-around as the timeline's t % duration
+        src.playbackRate.value = speed;
+        src.connect(ctx.destination);
+        src.start(a / speed, a % d, b - a);
+        any = true;
+      }
+    } catch (err) {
+      console.warn("Video audio skipped:", v.src, err);
     }
   }
   return any ? ctx.startRendering() : null;
@@ -101,8 +121,8 @@ async function encodeWebCodecs(kind, { width, height, fps, count, transparent, r
   // Audio: only if the browser can encode it and there's something to play
   const aCfg = { codec: isMp4 ? "mp4a.40.2" : "opus", sampleRate: AUDIO_SR, numberOfChannels: 2, bitrate: 128000 };
   let audioBuf = null;
-  if (audio?.clips?.length && typeof AudioEncoder !== "undefined" && (await AudioEncoder.isConfigSupported(aCfg)).supported) {
-    audioBuf = await mixAudio(audio.clips, count / fps, audio.speed ?? 1);
+  if ((audio?.clips?.length || audio?.videoClips?.length) && typeof AudioEncoder !== "undefined" && (await AudioEncoder.isConfigSupported(aCfg)).supported) {
+    audioBuf = await mixAudio(audio.clips, count / fps, audio.speed ?? 1, audio.videoClips ?? []);
   }
   const aMux = audioBuf ? { audio: { codec: isMp4 ? "aac" : "A_OPUS", numberOfChannels: 2, sampleRate: AUDIO_SR } } : {};
 

@@ -1335,6 +1335,14 @@ const minEnd = Math.max(1, ...shots.map((s) => s.start + s.len), ...bgs.map((b) 
       }
     });
   };
+  // A frame's video is only audible while its row is active (same rule that hides the frame). The mockup video is always audible.
+  const videoAudible = (el, t) => {
+    const fid = el.closest?.("[data-frame-id]")?.dataset.frameId;
+    if (fid == null) return true;
+    const id = Number(fid);
+    return frameRowStates(vidLive.current.shots, [id], t)[id] !== "hidden";
+  };
+
     // Keeps every uploaded video (frame <video>s and the mockup video) on the timeline's clock, looping by its own length.
   const syncVideos = (t, play) => {
     const els = [...document.querySelectorAll("video[data-frame-video]")];
@@ -1345,10 +1353,14 @@ const minEnd = Math.max(1, ...shots.map((s) => s.start + s.len), ...bgs.map((b) 
       if (!d || !isFinite(d)) return;
       const want = t % d;
       const diff = Math.abs(el.currentTime - want);
+      el.muted = !play || !videoAudible(el, t);
       if (play) {
         if (el.paused) {
           el.currentTime = want;
-          el.play().catch(() => {});
+          el.play().catch(() => {
+            el.muted = true; // autoplay policy refused sound: keep the picture playing
+            el.play().catch(() => {});
+          });
         } else if (diff > 0.3 && diff < d - 0.3) el.currentTime = want; // jumped (seek / loop); near-wrap is normal looping
       } else {
         if (!el.paused) el.pause();
@@ -1357,6 +1369,22 @@ const minEnd = Math.max(1, ...shots.map((s) => s.start + s.len), ...bgs.map((b) 
     });
     if (mv) sceneRef.current?.refreshScreen?.();
   };
+  // For export: every uploaded video's audio source, its own length (for looping) and the time windows where it is audible.
+  const collectVideoAudio = () => {
+    const out = [];
+    const L = vidLive.current;
+    document.querySelectorAll("video[data-frame-video]").forEach((el) => {
+      const fid = el.closest?.("[data-frame-id]")?.dataset.frameId;
+      const rows = fid != null ? L.shots.filter((s) => s.frameId === Number(fid) && !s.hidden) : [];
+      const windows = fid != null ? rows.map((s) => [s.start, s.start + s.len]) : [[0, L.duration]];
+      if (el.duration && isFinite(el.duration) && windows.length) out.push({ src: el.currentSrc || el.src, dur: el.duration, windows });
+    });
+    const mv = mockupVideoRef.current?.el;
+    if (mv && toolbarModeRef.current === "mockup" && mv.duration && isFinite(mv.duration))
+      out.push({ src: mv.currentSrc || mv.src, dur: mv.duration, windows: [[0, L.duration]] });
+    return out;
+  };
+
   const vidPatchAudio = (id, patch) => {
     const apply = (list) =>
       list.map((a) => {
@@ -2062,7 +2090,7 @@ const vidToggle = () => {
     vidAddTextClip, vidPatchText, vidSetTextAnim, vidDuplicateText, vidDeleteText,
     vidSelectBg, vidMoveKey, vidSplitKey, vidSetDuration,
     vidPatchAudio, vidSelectAudio, vidDeleteAudio, vidAddAudio,
-    vidSkip, vidToggle, syncVideos,
+    vidSkip, vidToggle, syncVideos, collectVideoAudio,
     getAnimSubject, textAnimCtl, renderVideoStills, renderParamStill, prepareFrameLive,
     applyVideoTemplate, changeTplParam, patchTplParams,
   };

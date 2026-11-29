@@ -3025,7 +3025,7 @@ setSelText(null);
     vidAddTextClip, vidPatchText, vidSetTextAnim, vidDuplicateText, vidDeleteText,
     vidSelectBg, vidMoveKey, vidSplitKey, vidSetDuration,
     vidPatchAudio, vidSelectAudio, vidDeleteAudio, vidAddAudio,
-    vidSkip, vidToggle, syncVideos,
+    vidSkip, vidToggle, syncVideos, collectVideoAudio,
     getAnimSubject, textAnimCtl, renderVideoStills, renderParamStill, prepareFrameLive,
     applyVideoTemplate, changeTplParam, patchTplParams,
   } = useVideoTimeline({
@@ -3319,7 +3319,7 @@ onBgDelete: vidDeleteBg,
         transparent,
         name: projectTitle || "mockup",
         onProgress: setExportProgress,
-        audio: { clips: vidLive.current.audios, speed: videoSpeed },
+        audio: { clips: vidLive.current.audios, speed: videoSpeed, videoClips: collectVideoAudio() },
         renderFrame: async (i) => {
           const t = Math.min(duration, (i / fps) * videoSpeed);
           vidTimeRef.current = t;
