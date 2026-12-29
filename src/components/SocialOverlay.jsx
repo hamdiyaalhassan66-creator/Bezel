@@ -4,19 +4,13 @@ import { modeOf, DEFAULT_SOCIAL, ICONS, socialOps } from "../lib/social.js";
 
 const chromeKey = (f) => (f.img ? `${f.img.cropUrl ?? f.img.url}|${(f.w / f.h).toFixed(2)}` : null);
 
-// Status bar height in the 440 x 956 phone layout. Tune this to match paintPhoneChrome.
-const STATUS_H = 54;
-// Pixels the image is pushed down by the status bar (0 when it's off or covered by social / browser UI).
+// Pixels the image is pushed down by the browser bar (0 when it's off or covered by the social UI).
 function statusInset(f, w, h) {
-  if (f.social?.on) return 0;
+  if (f.social?.on || !f.browser?.on) return 0;
   const ratio = w / h;
-  if (f.browser?.on) {
-    const layout = ratio >= 1 ? "desktop" : ratio >= 0.6 ? "tablet" : "phone";
-    const lw = layout === "desktop" ? 1440 : layout === "tablet" ? 820 : 440; // same widths paintPhoneChrome scales by
-    return getFrameBrowserTopPt(layout, f.browser.type, f.browser.tabs) * (w / lw);
-  }
-  if (!f.statusBar || ratio >= 1) return 0;
-  return STATUS_H * Math.min(w / 440, h / 956);
+  const layout = ratio >= 1 ? "desktop" : ratio >= 0.6 ? "tablet" : "phone";
+  const lw = layout === "desktop" ? 1440 : layout === "tablet" ? 820 : 440; // same widths paintPhoneChrome scales by
+  return getFrameBrowserTopPt(layout, f.browser.type, f.browser.tabs) * (w / lw);
 }
 
 // Draws the image as object-cover at the frame's aspect, then averages the pixels behind
@@ -47,7 +41,13 @@ function sampleChromeColors(img, fw, fh) {
       }
       return n ? sum / n / 255 : 0;
     };
-    const status = (luma(58, 26, 44, 18) + luma(322, 26, 76, 18)) / 2;
+    // tablet-shaped frames draw the time and battery in the corners of an 820pt wide layout
+    const kt = W / 820;
+    const corner = (x, w) => luma((x * kt - ox) / k, (4 * kt) / k, (w * kt) / k, (16 * kt) / k);
+    const tablet = fw / fh >= 0.6 && fw / fh < 1;
+    const status = tablet
+      ? (corner(26, 150) + corner(724, 70)) / 2
+      : (luma(58, 26, 44, 18) + luma(322, 26, 76, 18)) / 2;
     const home = luma(153, 925, 134, 24);
     return { status: status > 0.6 ? "#000000" : "#FFFFFF", home: home > 0.6 ? "#000000" : "#FFFFFF" };
   } catch {
@@ -73,7 +73,7 @@ function chromeOps(f, w, h, auto) {
     dynamicIsland: !!f.dynamicIsland,
     homeIndicator: !!f.homeIndicator,
     color: barColor ?? "#FFFFFF",
-    statusColor: barColor ?? themeColor ?? (statusInset(f, w, h) ? "#FFFFFF" : auto?.status ?? "#FFFFFF"),
+    statusColor: barColor ?? themeColor ?? auto?.status ?? "#FFFFFF",
     homeColor: barColor ?? auto?.home ?? "#FFFFFF",
     browser: b ? b.type : "none",
     browserTheme: b?.theme ?? "light",
